@@ -38,6 +38,7 @@ trees (set `KEEP_IMAGES=1` to keep the extracted images so `unpack` does not dow
 | `FBE_MODE` | `standard` | `standard`: plain AOSP file-based encryption. `keep`: the base ROM's wrapped-key and metadata-encryption setup |
 | `IMS` | `base` | `base` replaces ColorOS's IMS app with the base ROM's, patched (VoLTE attempt). `donor` keeps ColorOS's |
 | `SOUNDTRIGGER` | `remove` | `remove` drops the vendor's SoundTrigger HIDL adapter, `keep` leaves it |
+| `BASE_APPS` | `1` | `1` adds the base ROM's keyboard, browser, clock, calculator, recorder, gallery and camera apps (the donor has none of these) |
 | `OTA_APP` | `remove` | `remove` leaves ColorOS's update client out of the image, `keep` ships it (never install what it offers) |
 | `GMS` | `on` | `on` leaves Google Play services enabled on the first boot. `donor` keeps the China build's behaviour: present but disabled until switched on in Settings |
 | `BOOTLOG` | `1` | `1` installs the boot log keeper (logs on the cache partition) |
@@ -53,7 +54,8 @@ trees (set `KEEP_IMAGES=1` to keep the extracted images so `unpack` does not dow
 ```
 out/boot.img  dtbo.img  vbmeta.img  odm.img  system.img  vendor.img
 out/super/super_system.img  super_vendor.img  super_cust.img
-out/ColorOS17-PLK110-cepheus-<date>.zip   (+ .sha256)
+out/ColorOS17-PLK110-cepheus-<date>.zip            (+ .sha256)  fastboot package
+out/ColorOS17-PLK110-cepheus-<date>-sideload.zip   (+ .sha256)  recovery zip for adb sideload
 ```
 
 The zip holds the images to flash, `flash_all.sh`, `flash_all.bat`, `README.txt` and `SHA256SUMS`.

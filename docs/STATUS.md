@@ -47,6 +47,7 @@ different parts with different drivers.
 | Area | Expectation | Why |
 | --- | --- | --- |
 | In-display fingerprint | Not working | ColorOS drives the sensor light-up through Oplus display HALs; the Mi 9 vendor marks the fingerprint layer by the AOSP layer name. Needs on-device work |
+| Everyday apps | Added from the base ROM | The donor image ships no keyboard, browser, clock or calculator. The build adds the base ROM's keyboard (AOSP), browser (Jelly), clock, calculator, recorder, gallery (Glimpse) and camera (Aperture); each one's code was checked against ColorOS's framework (`tools/dex_link_check.py`) |
 | Camera | Unknown | The donor image has no ColorOS camera app; it ships Open Camera 1.54.1, a plain Camera2 app. Whether ColorOS's camera service works with the Mi 9 camera HAL is untested |
 | Calls, VoLTE | Attempted, untested | ColorOS's IMS app cannot talk to this vendor's HIDL IMS radio, so the base ROM's app is shipped instead (`IMS=base`). It links cleanly; whether IMS registers on your network is unknown. If telephony misbehaves, build with `IMS=donor` to get ColorOS's app back (then expect no VoLTE and, as on the OnePlus 7 Pro port, failing outgoing calls) |
 | VoWiFi, video calls | Unknown | Same app; not looked at separately |

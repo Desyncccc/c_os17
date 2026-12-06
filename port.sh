@@ -20,7 +20,12 @@ export PATH="$ROOT/bin:$PATH"       # optional locally built tools (lpmake, seci
 R8_JAR=${R8_JAR:-$ROOT/bin/r8.jar}
 APKTOOL_JAR=${APKTOOL_JAR:-$ROOT/bin/apktool.jar}
 IMS_LIBS=qti-telephony-hidl-wrapper,qti-telephony-utils,ims-ext-common      # the base IMS app's <uses-library> set
-STAGES="deps fetch unpack system vendor boot images preflight super package"
+# The base ROM's everyday apps (all in its /product/app, unprivileged, no shared user id). The donor image has no
+# keyboard, browser, clock or calculator. Name:package.
+BASE_APP_LIST="LatinIME:com.android.inputmethod.latin Jelly:org.lineageos.jelly DeskClock:com.android.deskclock
+  ExactCalculator:com.android.calculator2 Recorder:org.lineageos.recorder Glimpse:org.lineageos.glimpse
+  Aperture:org.lineageos.aperture"
+STAGES="deps fetch unpack system vendor boot images preflight sideload super package"
 
 S=$WORK/sys          # ColorOS system tree (root of the system image)
 V=$WORK/vendor       # base ROM vendor tree
@@ -143,6 +148,19 @@ stage_unpack() {
   cp "$M/bsext/lib64/libimsmedia_jni.so" "$M/bsext/lib64/libimscamera_jni.so" "$H/ims/"
   $PY "$T/dex_link_check.py" harvest "$IMS_LIBS" "$H/base-platform" \
     /system="$M/bsys/system" /system_ext="$M/bsext" /product="$M/bprod"
+
+  # Everyday apps: only the APKs (their oat/ code is compiled against the base ROM's boot image), the
+  # keyboard's JNI library, and the clock's permission files.
+  rm -rf "$H/apps"; mkdir -p "$H/apps/etc"
+  local e n
+  for e in $BASE_APP_LIST; do
+    n=${e%%:*}
+    [ "$(aapt2 dump packagename "$M/bprod/app/$n/$n.apk")" = "${e#*:}" ] || die "base ROM app $n is not ${e#*:}"
+    cp "$M/bprod/app/$n/$n.apk" "$H/apps/"
+  done
+  cp "$M/bprod/lib64/libjni_latinime.so" "$H/apps/"
+  cp "$M/bprod/etc/default-permissions/com.android.deskclock_default-permissions.xml" \
+     "$M/bprod/etc/sysconfig/com.android.deskclock_allowlist.xml" "$H/apps/etc/"
 
   # Writable trees. cp -a keeps owners, modes, symlinks and the security.* xattrs.
   rm -rf "$S" "$V" "$O"
@@ -292,6 +310,41 @@ sched_groups() {
   echo "scheduler groups: API-level files for $(echo $levels | tr ' ' '\n' | sort -u | paste -sd,), $(grep -c /dev/stune "$rc") schedtune setup commands"
 }
 
+base_apps() {
+  local e n p d lib x req f
+  d=$S/product/etc/sysconfig/preinstalled-packages-cepheus-port.xml
+  { echo '<?xml version="1.0" encoding="utf-8"?>'
+    echo '<!-- cepheus port: the base ROM apps added by port.sh, installed for every full user. -->'
+    echo '<config>'; } > "$d"
+  for e in $BASE_APP_LIST; do
+    n=${e%%:*}; p=${e#*:}
+    [ ! -e "$S/product/app/$n" ] || die "product/app/$n already exists in the donor"
+    req=$(aapt2 dump badging "$H/apps/$n.apk" | sed -n "s/^uses-library:'\(.*\)'/\1/p" | paste -sd,)
+    $PY "$T/dex_link_check.py" "$H/apps/$n.apk" "$req" --strict \
+      --base /system="$H/base-platform/system" /system_ext="$H/base-platform/system_ext" /product="$H/base-platform/product" \
+      --target /system="$S/system" /system_ext="$S/system_ext" /product="$S/product" > "$WORK/apps-$n.log" 2>&1 \
+      || { tail -5 "$WORK/apps-$n.log"; die "$n references something ColorOS does not have"; }
+    install -d -m 0755 -o root -g root "$S/product/app/$n"
+    install -m 0644 -o root -g root "$H/apps/$n.apk" "$S/product/app/$n/$n.apk"
+    label system_file "$S/product/app/$n" "$S/product/app/$n/$n.apk"
+    printf '    <install-in-user-type package="%s">\n        <install-in user-type="FULL" />\n        <install-in user-type="SYSTEM" />\n    </install-in-user-type>\n' "$p" >> "$d"
+  done
+  echo '</config>' >> "$d"
+  # Keyboard: its JNI library goes into the app's own lib directory (the base ROM linked it from /product/lib64).
+  lib=$S/product/app/LatinIME/lib/arm64
+  install -d -m 0755 -o root -g root "$S/product/app/LatinIME/lib" "$lib"
+  install -m 0644 -o root -g root "$H/apps/libjni_latinime.so" "$lib/libjni_latinime.so"
+  label system_file "$S/product/app/LatinIME/lib" "$lib"; label system_lib_file "$lib/libjni_latinime.so"
+  install -d -m 0755 -o root -g root "$S/product/etc/default-permissions"
+  label system_file "$S/product/etc/default-permissions"
+  install -m 0644 -o root -g root "$H/apps/etc/com.android.deskclock_default-permissions.xml" "$S/product/etc/default-permissions/"
+  install -m 0644 -o root -g root "$H/apps/etc/com.android.deskclock_allowlist.xml" "$S/product/etc/sysconfig/"
+  chmod 0644 "$d"; chown root:root "$d"
+  label system_file "$d" "$S/product/etc/default-permissions/com.android.deskclock_default-permissions.xml" \
+    "$S/product/etc/sysconfig/com.android.deskclock_allowlist.xml"
+  echo "base ROM apps added: $(for e in $BASE_APP_LIST; do printf '%s ' "${e%%:*}"; done)"
+}
+
 stage_system() {
   log "system"
   [ -f "$S/system/build.prop" ] || die "no system tree (run the unpack stage)"
@@ -314,6 +367,7 @@ stage_system() {
   sched_groups
   port_services
   if [ "$IMS" = base ]; then ims_swap; fi
+  if [ "$BASE_APPS" = 1 ]; then base_apps; fi
   # Update client: this phone reports itself as a OnePlus 15, so the client would offer that model's firmware
   # and system-app bundles; an Oplus-signed bundle can replace apps the port changed (the IMS app).
   if [ "$OTA_APP" = remove ]; then
@@ -430,7 +484,24 @@ stage_images() {
 
 stage_preflight() {
   log "preflight"
-  WORK=$WORK OUT=$OUT FBE_MODE=$FBE_MODE SOUNDTRIGGER=$SOUNDTRIGGER IMS=$IMS IMS_LIBS=$IMS_LIBS GMS=$GMS OTA_APP=$OTA_APP bash "$T/preflight.sh"
+  WORK=$WORK OUT=$OUT FBE_MODE=$FBE_MODE SOUNDTRIGGER=$SOUNDTRIGGER IMS=$IMS IMS_LIBS=$IMS_LIBS GMS=$GMS OTA_APP=$OTA_APP BASE_APPS=$BASE_APPS bash "$T/preflight.sh"
+}
+
+stage_sideload() {
+  # Recovery zip for `adb sideload` (before `super`, which may delete the raw images with SLIM=1).
+  log "sideload"
+  local z=$OUT/ColorOS17-PLK110-cepheus-$(date -u +%Y%m%d)-sideload.zip
+  $PY "$T/make_sideload.py" "$WORK/dl/base.zip" "$OUT" "$z"
+  # The transfer lists must reproduce every image byte for byte.
+  local p
+  for p in system vendor odm; do
+    unzip -p "$z" "$p.transfer.list" > "$WORK/sl.list"
+    unzip -p "$z" "$p.new.dat" | $PY "$T/sdat2img.py" "$WORK/sl.list" - "$WORK/sl.img" > /dev/null
+    cmp -s "$WORK/sl.img" "$OUT/$p.img" || die "sideload zip: $p does not reproduce $p.img"
+  done
+  rm -f "$WORK/sl.list" "$WORK/sl.img"
+  (cd "$OUT" && sha256sum "$(basename "$z")" > "$(basename "$z").sha256")
+  echo "sideload zip verified: system, vendor and odm reproduce the images"
 }
 
 stage_super() {

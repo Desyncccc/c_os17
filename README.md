@@ -58,6 +58,11 @@ Unpack the package, reboot the phone to the bootloader and run `flash_all.sh` (L
 `flash_all.bat` (Windows). It writes `boot`, `dtbo`, `vbmeta`, `system` and `vendor`, erases `userdata`,
 `metadata` and `frp`, and leaves the bootloader, modem and every other firmware partition alone.
 
+Or, from recovery: `adb sideload ColorOS17-PLK110-cepheus-<date>-sideload.zip` (recovery warns that the zip
+is not signed; install anyway), then Factory reset > Format data, then reboot. The sideload zip writes
+`system`, `vendor`, `odm`, `boot`, `dtbo` and `vbmeta`; it does not erase `frp`, so if ColorOS refuses to set a
+screen lock afterwards, run `fastboot erase frp` once.
+
 If it does not boot, collect logs as described in [docs/DEBUGGING.md](docs/DEBUGGING.md). To go back,
 flash the base ROM from its recovery and format data.
 

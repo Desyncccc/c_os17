@@ -281,11 +281,22 @@ python3 -I -c "import sys, xml.dom.minidom as m; [m.parse(f) for f in sys.argv[1
   "$PS"/my_product/etc/extension/com.oplus.oplus-feature.xml "$PS"/my_product/etc/extension/com.oplus.app-features.xml \
   "$PS"/my_product/etc/extension/feature_com.android.battery.xml "$PV/etc/vintf/manifest.xml" \
   "$PS/system/etc/vintf/manifest.xml" "$PS/my_product/etc/permissions/oplus.product.features_gameeco_common.xml" \
-  "$PS/my_product/etc/config/sys_gms_download_app_whitelist.xml" 2>/dev/null \
+  "$PS/my_product/etc/config/sys_gms_download_app_whitelist.xml" "$PS/product/etc/sysconfig/preinstalled-packages-cepheus-port.xml" 2>/dev/null \
   && ok "edited XML files are well-formed" || bad "an edited XML file does not parse"
 if [ "${SOUNDTRIGGER:-remove}" = remove ]; then
   ! grep -q 'android.hardware.soundtrigger' "$PV/etc/vintf/manifest.xml" && ! out_has 'soundtrigger@' ls "$PV"/lib*/hw \
     && ok "SoundTrigger HIDL adapter and manifest entry removed together" || bad "SoundTrigger removal incomplete"
+fi
+if [ "${BASE_APPS:-1}" = 1 ]; then
+  for n in LatinIME Jelly DeskClock ExactCalculator Recorder Glimpse Aperture; do
+    a=$PS/product/app/$n/$n.apk
+    [ -f "$a" ] && [ "$(lab "$a")" = "u:object_r:system_file:s0" ] && [ "$(stat -c '%u:%g %a' "$a")" = "0:0 644" ] \
+      && grep -q "package=\"$(aapt2 dump packagename "$a" 2>/dev/null)\"" "$PS/product/etc/sysconfig/preinstalled-packages-cepheus-port.xml" \
+      || bad "base ROM app $n missing, mislabelled or not listed"
+  done
+  l=$PS/product/app/LatinIME/lib/arm64/libjni_latinime.so
+  [ -f "$l" ] && [ ! -L "$l" ] && [ "$(lab "$l")" = "u:object_r:system_lib_file:s0" ] && ok "base ROM apps present (keyboard, browser, clock, calculator, recorder, gallery, camera); keyboard JNI library in place" \
+    || bad "keyboard JNI library"
 fi
 if [ "${OTA_APP:-remove}" = remove ]; then
   [ ! -e "$PS/system_ext/app/OTA" ] && ! grep -rqs 'package="com.oplus.ota"' "$PS/system/etc/sysconfig" "$PS/system_ext/etc/sysconfig" \
